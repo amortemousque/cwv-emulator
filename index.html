@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Understanding INP - A Visual Guide to Interaction Performance</title>
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <article class="blog-article">
+    <!-- Header -->
+    <header class="article-header">
+      <h1>Understanding INP</h1>
+      <p class="subtitle">A Visual Guide to Interaction Performance</p>
+      <p class="intro">
+        Learn how browsers measure interaction latency through three layers of performance APIs. 
+        Each section builds on the previous, revealing more detail about what makes interactions slow.
+      </p>
+    </header>
+
+    <!-- Phase 1: Interactions & Event Timing -->
+    <section class="phase-section" id="phase1">
+      <div class="phase-header">
+        <span class="phase-number">1</span>
+        <h2>Interactions & Event Timing</h2>
+      </div>
+
+      <div class="phase-content">
+        <p class="lead">
+          An interaction is a <strong>sequence</strong>, not a single event.
+        </p>
+
+        <p>
+          When you click a button, the browser fires multiple events in sequence:
+        </p>
+
+        <div class="diagram-box">
+          <pre class="ascii-diagram">
+User clicks button
+       │
+       ▼
+┌──────────────────────────────────────────────────────┐
+│  pointerdown → pointerup → click → rendering process │
+└──────────────────────────────────────────────────────┘
+       │                                          │
+       └────── INP measures this span ────────────┘</pre>
+        </div>
+
+        <h3>The Event Timing API</h3>
+        <p>
+          The browser exposes timing data for each event through 
+          <a href="https://developer.mozilla.org/en-US/docs/Web/API/PerformanceEventTiming" target="_blank">PerformanceEventTiming</a>.
+        </p>
+
+        <table class="api-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>startTime</code></td>
+              <td>When the input reaches the main thread</td>
+            </tr>
+            <tr>
+              <td><code>processingStart</code></td>
+              <td>When the event handler starts running</td>
+            </tr>
+            <tr>
+              <td><code>processingEnd</code></td>
+              <td>When the event handler finishes</td>
+            </tr>
+            <tr>
+              <td><code>duration</code></td>
+              <td>Total time until next paint (rounded to 8ms)</td>
+            </tr>
+            <tr>
+              <td><code>interactionId</code></td>
+              <td>Groups related events (pointerdown, pointerup, click)</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Three Phases of Latency</h3>
+        <p>
+          Every event's duration breaks down into three phases:
+        </p>
+
+        <div class="diagram-box">
+          <pre class="ascii-diagram">
+startTime          processingStart        processingEnd           (startTime + duration)
+    │                    │                      │                        │
+    ▼                    ▼                      ▼                        ▼
+────┬────────────────────┬──────────────────────┬────────────────────────┬────
+    │   INPUT DELAY      │   PROCESSING TIME    │   PRESENTATION DELAY   │
+    │   (main thread     │   (your handler      │   (layout, paint,      │
+    │    was busy)       │    running)          │    compositing)        │
+────┴────────────────────┴──────────────────────┴────────────────────────┴────</pre>
+        </div>
+
+        <div class="formula-box">
+          <h4>Latency Formulas</h4>
+          <ul>
+            <li><code>inputDelay = processingStart - startTime</code></li>
+            <li><code>processingTime = processingEnd - processingStart</code></li>
+            <li><code>presentationDelay = duration - (processingEnd - startTime)</code></li>
+          </ul>
+        </div>
+
+        <h3>How INP Uses These</h3>
+        <p>
+          <strong>INP (Interaction to Next Paint)</strong> is the worst interaction latency over the page session.
+        </p>
+        <ol>
+          <li>Group events by <code>interactionId</code></li>
+          <li>Take the <strong>maximum duration</strong> among grouped events</li>
+          <li>INP = the worst (p98) of all interaction latencies</li>
+        </ol>
+
+        <div class="threshold-box">
+          <span class="threshold good">Good: &lt;200ms</span>
+          <span class="threshold needs-improvement">Needs Improvement: 200-500ms</span>
+          <span class="threshold poor">Poor: &gt;500ms</span>
+        </div>
+      </div>
+
+      <!-- Phase 1 Experiment -->
+      <div class="experiment-box" id="experiment1">
+        <div class="experiment-header">
+          <span class="experiment-icon">🧪</span>
+          <h3>Experiment: See Event Timing in Action</h3>
+        </div>
+        <p class="experiment-intro">
+          Click the button and watch the Event Timing data appear. 
+          Notice how each event (pointerdown, pointerup, click) has its own timing breakdown.
+        </p>
+        
+        <div class="experiment-content">
+          <button class="experiment-button" data-experiment="eventTiming">
+            CLICK ME
+          </button>
+          
+          <div class="experiment-timeline" id="timeline-eventTiming">
+            <div class="timeline-placeholder">
+              Click the button to see the interaction timeline
+            </div>
+          </div>
+          
+          <div class="experiment-metrics">
+            <div class="inp-display">
+              <span class="inp-label">INP</span>
+              <span class="inp-value" id="inp-eventTiming">—</span>
+              <span class="inp-status" id="status-eventTiming"></span>
+            </div>
+          </div>
+
+          <div class="experiment-legend">
+            <div class="legend-item">
+              <span class="legend-color input-delay"></span>
+              <span>Input Delay</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color processing-time"></span>
+              <span>Processing Time</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color presentation-delay"></span>
+              <span>Presentation Delay</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase 2: Long Animation Frames -->
+    <section class="phase-section" id="phase2">
+      <div class="phase-header">
+        <span class="phase-number">2</span>
+        <h2>Long Animation Frames (LoAF)</h2>
+      </div>
+
+      <div class="phase-content">
+        <p class="lead">
+          The browser runs work in <strong>frames</strong>. If a frame takes ≥50ms, it's a Long Animation Frame.
+        </p>
+
+        <p>
+          LoAFs are like "red flags" on the main thread—they show where the browser was blocked 
+          and help explain <em>why</em> an interaction was slow.
+        </p>
+
+        <h3>The Long Animation Frames API</h3>
+        <p>
+          The browser exposes frame timing through 
+          <a href="https://developer.mozilla.org/en-US/docs/Web/API/PerformanceLongAnimationFrameTiming" target="_blank">PerformanceLongAnimationFrameTiming</a>.
+        </p>
+
+        <table class="api-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>startTime</code></td>
+              <td>When the frame started</td>
+            </tr>
+            <tr>
+              <td><code>duration</code></td>
+              <td>Total frame duration</td>
+            </tr>
+            <tr>
+              <td><code>renderStart</code></td>
+              <td>When the rendering phase began</td>
+            </tr>
+            <tr>
+              <td><code>styleAndLayoutStart</code></td>
+              <td>When style/layout calculations began</td>
+            </tr>
+            <tr>
+              <td><code>blockingDuration</code></td>
+              <td>Time blocking high-priority tasks</td>
+            </tr>
+            <tr>
+              <td><code>scripts[]</code></td>
+              <td>Array of scripts that ran in this frame</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Three Phases of a Frame</h3>
+
+        <div class="diagram-box">
+          <pre class="ascii-diagram">
+startTime              renderStart         styleAndLayoutStart      (startTime + duration)
+    │                       │                      │                        │
+    ▼                       ▼                      ▼                        ▼
+────┬───────────────────────┬──────────────────────┬────────────────────────┬────
+    │        WORK           │     PRE-LAYOUT       │    STYLE + LAYOUT      │
+    │   (scripts, event     │   (rAF callbacks,    │   (style recalc,       │
+    │    handlers)          │    ResizeObserver)   │    layout, paint)      │
+────┴───────────────────────┴──────────────────────┴────────────────────────┴────</pre>
+        </div>
+
+        <div class="formula-box">
+          <h4>Duration Formulas</h4>
+          <ul>
+            <li><code>workDuration = renderStart - startTime</code></li>
+            <li><code>preLayoutDuration = styleAndLayoutStart - renderStart</code></li>
+            <li><code>styleAndLayoutDuration = (startTime + duration) - styleAndLayoutStart</code></li>
+          </ul>
+        </div>
+
+        <h3>Correlating LoAF with Interactions</h3>
+        <p>
+          <strong>Key insight:</strong> Every slow interaction should align with one or more LoAFs.
+        </p>
+
+        <table class="correlation-table">
+          <thead>
+            <tr>
+              <th>LoAF Phase</th>
+              <th>Explains Which Interaction Phase</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Work (scripts)</td>
+              <td>Input Delay (main thread was busy)</td>
+            </tr>
+            <tr>
+              <td>Work (event handlers)</td>
+              <td>Processing Time (handler running)</td>
+            </tr>
+            <tr>
+              <td>Pre-layout + Style/Layout</td>
+              <td>Presentation Delay (rendering)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Phase 2 Experiment -->
+      <div class="experiment-box" id="experiment2">
+        <div class="experiment-header">
+          <span class="experiment-icon">🧪</span>
+          <h3>Experiment: See LoAF Overlaid on Events</h3>
+        </div>
+        <p class="experiment-intro">
+          Click and watch LoAF appear below the events. 
+          Notice how long frames align with slow interaction phases.
+        </p>
+        
+        <div class="experiment-content">
+          <button class="experiment-button" data-experiment="loaf">
+            CLICK ME
+          </button>
+          
+          <div class="experiment-timeline" id="timeline-loaf">
+            <div class="timeline-placeholder">
+              Click the button to see Events + LoAF timeline
+            </div>
+          </div>
+          
+          <div class="experiment-metrics">
+            <div class="inp-display">
+              <span class="inp-label">INP</span>
+              <span class="inp-value" id="inp-loaf">—</span>
+              <span class="inp-status" id="status-loaf"></span>
+            </div>
+          </div>
+
+          <div class="experiment-legend">
+            <div class="legend-item">
+              <span class="legend-color input-delay"></span>
+              <span>Input Delay</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color processing-time"></span>
+              <span>Processing Time</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color presentation-delay"></span>
+              <span>Presentation Delay</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color loaf-work"></span>
+              <span>LoAF: Work</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color loaf-pre-layout"></span>
+              <span>LoAF: Pre-layout</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-color loaf-style-layout"></span>
+              <span>LoAF: Style+Layout</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase 3: Self-Profiling -->
+    <section class="phase-section" id="phase3">
+      <div class="phase-header">
+        <span class="phase-number">3</span>
+        <h2>Self-Profiling (Coming Soon)</h2>
+      </div>
+
+      <div class="phase-content">
+        <p class="lead">
+          Self-Profiling gives stack samples over time—showing <strong>which code</strong> ran during slow frames.
+        </p>
+
+        <p>
+          While Event Timing tells us <em>how long</em> and LoAF tells us <em>which frames</em>, 
+          Self-Profiling reveals the actual functions consuming time.
+        </p>
+
+        <div class="diagram-box">
+          <pre class="ascii-diagram">
+LoAF Frame (150ms):
+────────────────────────────────────────────────────────────
+│                     Frame Duration                        │
+├───────────────────────────────────────────────────────────┤
+
+Profiling Samples (overlaid):
+────────────────────────────────────────────────────────────
+│ thirdParty.parse() │     │ app.renderTable()  │  layout  │
+│       60ms         │     │       50ms         │   40ms   │
+────────────────────────────────────────────────────────────
+        ▲                          ▲
+   "Third-party              "Our render function
+    script blocked input"     is too heavy"</pre>
+        </div>
+
+        <h3>The JS Self-Profiling API</h3>
+        <p>
+          The <a href="https://wicg.github.io/js-self-profiling/" target="_blank">JS Self-Profiling API</a> 
+          provides periodic stack samples that can be correlated with LoAF time ranges.
+        </p>
+
+        <div class="code-box">
+          <pre><code>// Start profiling
+const profiler = new Profiler({
+  sampleInterval: 10,  // Sample every 10ms
+  maxBufferSize: 10000
+});
+
+// Later, stop and get samples
+const trace = await profiler.stop();
+// trace.samples contains timestamps + stack references</code></pre>
+        </div>
+
+        <div class="notice-box">
+          <strong>⚠️ Note:</strong> The Self-Profiling API requires Chrome Origin Trial or experimental flags.
+          This experiment will be enabled when the API becomes more widely available.
+        </div>
+      </div>
+
+      <!-- Phase 3 Experiment -->
+      <div class="experiment-box" id="experiment3">
+        <div class="experiment-header">
+          <span class="experiment-icon">🧪</span>
+          <h3>Experiment: See Function Attribution</h3>
+        </div>
+        
+        <div class="experiment-content">
+          <button class="experiment-button" data-experiment="profiling">
+            CLICK ME
+          </button>
+          
+          <div class="experiment-timeline" id="timeline-profiling">
+            <div class="timeline-placeholder">
+              Click the button to see Events + LoAF + Scripts
+            </div>
+          </div>
+          
+          <div class="experiment-metrics">
+            <div class="inp-display">
+              <span class="inp-label">INP</span>
+              <span class="inp-value" id="inp-profiling">—</span>
+              <span class="inp-status" id="status-profiling"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="article-footer">
+      <h3>Summary: The Debugging Journey</h3>
+      <div class="summary-flow">
+        <div class="summary-step">
+          <span class="step-num">1</span>
+          <span class="step-text"><strong>INP</strong> tells us "This interaction was slow"</span>
+        </div>
+        <div class="summary-arrow">→</div>
+        <div class="summary-step">
+          <span class="step-num">2</span>
+          <span class="step-text"><strong>Event Timing</strong> tells us "Which phase was slow"</span>
+        </div>
+        <div class="summary-arrow">→</div>
+        <div class="summary-step">
+          <span class="step-num">3</span>
+          <span class="step-text"><strong>LoAF</strong> tells us "Which frames caused it"</span>
+        </div>
+        <div class="summary-arrow">→</div>
+        <div class="summary-step">
+          <span class="step-num">4</span>
+          <span class="step-text"><strong>Profiling</strong> tells us "Which functions to fix"</span>
+        </div>
+      </div>
+
+      <div class="browser-compat">
+        <h4>Browser Compatibility</h4>
+        <table class="compat-table">
+          <thead>
+            <tr>
+              <th>API</th>
+              <th>Chrome</th>
+              <th>Edge</th>
+              <th>Firefox</th>
+              <th>Safari</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Event Timing</td>
+              <td>✅ 76+</td>
+              <td>✅ 79+</td>
+              <td>❌</td>
+              <td>❌</td>
+            </tr>
+            <tr>
+              <td>Long Animation Frames</td>
+              <td>✅ 123+</td>
+              <td>✅ 123+</td>
+              <td>❌</td>
+              <td>❌</td>
+            </tr>
+            <tr>
+              <td>JS Self-Profiling</td>
+              <td>⚠️ Origin Trial</td>
+              <td>⚠️ Limited</td>
+              <td>❌</td>
+              <td>❌</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="references">
+        <h4>Learn More</h4>
+        <ul>
+          <li><a href="https://web.dev/articles/inp" target="_blank">INP - web.dev</a></li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/PerformanceEventTiming" target="_blank">Event Timing API - MDN</a></li>
+          <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Performance_API/Long_animation_frame_timing" target="_blank">Long Animation Frames - MDN</a></li>
+          <li><a href="https://wicg.github.io/js-self-profiling/" target="_blank">JS Self-Profiling API - WICG</a></li>
+        </ul>
+      </div>
+    </footer>
+  </article>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
