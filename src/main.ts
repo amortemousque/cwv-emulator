@@ -1,106 +1,123 @@
-import { startEventTimingCollection, EventTimingEntry } from './eventTimingCollection';
-import { startLoafCollection, filterByTimeRange, LoafEntry } from './loafCollection';
-import { buildTimelineData, getINPStatus, ExperimentName } from './dataProcessor';
-import { renderTimelines, updateINPDisplay } from './timelineRenderer';
+import { startEventTimingCollection } from './eventTimingCollection';
+import { startLoafCollection } from './loafCollection';
+import { drawflamechart, FrameGroup, updateINPDisplay } from './flamechart';
+import { startProfilerCollection } from './profilerCollection';
+import { COLLECTION_STOP_DELAY, ExperimentName, INP_STATUS, INPStatus } from './types';
 
-const COLLECTION_STOP_DELAY = 100;
 
-function init(): void {
+
+async function init(): Promise<void> {
+  startProfilerCollection();
   setupExperiment('eventTiming');
   setupExperiment('loaf');
   setupExperiment('profiling');
 }
 
-function setupExperiment(experiment: ExperimentName): void {
+async function setupExperiment(experiment: ExperimentName): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>(`[data-experiment="${experiment}"]`);
   if (!button || button.disabled) return;
   
-  let stopEventCollection: (() => EventTimingEntry[]) | null = null;
-  let stopLoafCollection: (() => LoafEntry[]) | null = null;
+  let getEventFrameGroup = startEventTimingCollection();
+  let getLoafFrameGroup = startLoafCollection();
+  let getProfilerFrameGroup = await startProfilerCollection();
   
+  let pointerDownTime = 0;
+  let pointerUpTime = 0;
+  let clickTime = 0;
+  
+  // Store last data for redrawing when filters change
+  let lastData: {
+    formattedEvents: { expanded: FrameGroup; collapsed: FrameGroup; inp: number };
+    formattedLoafs: { expanded: FrameGroup; collapsed: FrameGroup };
+    formattedProfiler: { expanded: FrameGroup; collapsed: FrameGroup };
+  } | null = null;
 
-  function onPointerDown(): void {
-    stopEventCollection = startEventTimingCollection({ selector: `[data-experiment="${experiment}"]` });
-    stopLoafCollection = startLoafCollection();
-    simulateWork('pointerdown', experiment);
+  function onPointerDown(event: MouseEvent): void {
+    pointerDownTime = event.timeStamp;
+    simulateWork100ms();
   }
   
-  function onPointerUp(): void {
-    simulateWork('pointerup', experiment);
+  function onPointerUp(event: MouseEvent): void {
+    pointerUpTime = event.timeStamp;
+    simulateWork100ms();
+    simulateWork50ms();
+  }
+
+  function onRequestAnimationFrame() {
+      blockMainThread(50);
   }
   
-  function onClick(): void {
-    simulateWork('click', experiment);
+  async function onClick(event: MouseEvent): Promise<void> {
+    clickTime = event.timeStamp;
+    simulateWork100ms();
     
-    setTimeout(() => {
-      if (stopEventCollection && stopLoafCollection) {
-        finalizeInteraction(experiment, stopEventCollection(), stopLoafCollection());
-        stopEventCollection = null;
-        stopLoafCollection = null;
-      }
+    // Add work in requestAnimationFrame to increase pre-layout time
+    requestAnimationFrame(onRequestAnimationFrame);
+    
+    setTimeout(async () => {
+        const start = pointerDownTime - 10;
+        const end = clickTime + 800;
+        const formattedEvents = await getEventFrameGroup(start, end);
+        const formattedLoafs = await getLoafFrameGroup(start, end);
+        const formattedProfiler = await getProfilerFrameGroup(start, end);
+
+        lastData = { formattedEvents, formattedLoafs, formattedProfiler };
+        finalizeInteraction(experiment, formattedEvents, formattedLoafs, formattedProfiler);
     }, COLLECTION_STOP_DELAY);
   }
   
   button.addEventListener('pointerdown', onPointerDown);
   button.addEventListener('pointerup', onPointerUp);
-  
   button.addEventListener('click', onClick);
-}
-
-function finalizeInteraction(experiment: ExperimentName, eventEntries: EventTimingEntry[], loafEntries: LoafEntry[]): void {
-  if (eventEntries.length === 0) {
-    console.warn('No event entries collected');
-    return;
-  }
   
-  eventEntries.sort((a, b) => a.startTime - b.startTime);
-  
-  const inp = Math.max(...eventEntries.map(e => e.duration));
-  const firstStart = Math.min(...eventEntries.map(e => e.startTime));
-  const lastEnd = Math.max(...eventEntries.map(e => e.presentationEnd));
-  const relevantLoAFs = filterByTimeRange(loafEntries, firstStart, lastEnd);
-  
-  const container = document.getElementById(`timeline-${experiment}`);
-  if (!container) return;
-  
-  const timelineResult = buildTimelineData(eventEntries, relevantLoAFs, experiment);
-  renderTimelines(container, timelineResult, experiment);
-  updateINPDisplay(experiment, inp, getINPStatus(inp));
-  
-  console.log(`🎯 ${experiment} INP: ${inp.toFixed(0)}ms`);
-  if (relevantLoAFs.length > 0) {
-    console.log(`📈 LoAF: ${relevantLoAFs.map(l => `${l.duration.toFixed(0)}ms`).join(', ')}`);
+  // Setup filter checkbox listeners
+  const filtersContainer = document.getElementById(`filters-${experiment}`);
+  if (filtersContainer) {
+    const checkboxes = filtersContainer.querySelectorAll<HTMLInputElement>('.filter-input');
+    checkboxes.forEach(checkbox => {
+      checkbox.addEventListener('change', () => {
+        if (lastData) {
+          finalizeInteraction(experiment, lastData.formattedEvents, lastData.formattedLoafs, lastData.formattedProfiler);
+        }
+      });
+    });
   }
 }
 
-type EventType = 'pointerdown' | 'pointerup' | 'click';
-
-function simulateWork(eventType: EventType, experiment: ExperimentName): void {
-  const workTimes: Record<EventType, { delay: number; processing: number; paint: number }> = {
-    pointerdown: { delay: 10, processing: 50, paint: 20 },
-    pointerup: { delay: 8, processing: 80, paint: 25 },
-    click: { delay: 5, processing: 100, paint: 30 }
-  };
-  
-  const times = workTimes[eventType];
-  
-  if (times.delay > 0) blockMainThread(times.delay);
-  if (times.processing > 0) blockMainThread(times.processing);
-  if (times.paint > 0) triggerLayoutWork(times.paint, experiment);
+function finalizeInteraction(
+  experiment: ExperimentName, 
+  formattedEvents: { expanded: FrameGroup; collapsed: FrameGroup, inp: number }, 
+  formattedLoafs: { expanded: FrameGroup; collapsed: FrameGroup },
+  formattedProfiler: { expanded: FrameGroup; collapsed: FrameGroup }
+): void {  
+  const container = document.getElementById(`flamechart-${experiment}`)!;  
+  drawflamechart(container, [formattedEvents, formattedLoafs, formattedProfiler], experiment);
+  updateINPDisplay(experiment, formattedEvents.inp, getINPStatus(formattedEvents.inp));
 }
+
+
+function simulateWork100ms(): void {
+  blockMainThread(200)
+}
+
+
+function simulateWork50ms(): void {
+  blockMainThread(200)
+}
+
 
 function blockMainThread(ms: number): void {
   const start = performance.now();
   while (performance.now() - start < ms) {}
 }
 
-function triggerLayoutWork(ms: number, experiment: ExperimentName): void {
-  const target = document.querySelector<HTMLElement>(`#timeline-${experiment}`);
-  if (target) {
-    target.style.minHeight = `${120 + Math.random()}px`;
-    void target.offsetHeight;
-    blockMainThread(ms);
-  }
-}
 
-document.addEventListener('DOMContentLoaded', init);
+
+document.addEventListener('DOMContentLoaded', () => void init());
+
+
+function getINPStatus(inp: number): INPStatus { 
+  if (inp < 200) return { status: INP_STATUS.GOOD, className: 'good' };
+  if (inp < 500) return { status: INP_STATUS.NEEDS_IMPROVEMENT, className: 'needs-improvement' };
+  return { status: INP_STATUS.POOR, className: 'poor' };
+}
