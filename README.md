@@ -43,6 +43,27 @@ npm run dev
 
 Visit `http://localhost:5173`
 
+## Deployment
+
+The project is automatically deployed to GitHub Pages when changes are pushed to the `main` branch.
+
+**Live Demo:** [https://yourusername.github.io/cwv-emulator/](https://yourusername.github.io/cwv-emulator/)
+
+### Manual Deployment
+
+```bash
+npm run build
+npm run deploy
+```
+
+### GitHub Pages Setup
+
+1. Go to your repository Settings → Pages
+2. Set Source to "GitHub Actions"
+3. Push to `main` branch to trigger deployment
+
+The GitHub Actions workflow automatically builds and deploys the site.
+
 ## License
 
 MIT
