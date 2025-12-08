@@ -22,7 +22,6 @@ async function setupExperiment(experiment: ExperimentName): Promise<void> {
   let getProfilerFrameGroup = await startProfilerCollection();
   
   let pointerDownTime = 0;
-  let pointerUpTime = 0;
   let clickTime = 0;
   
   // Store last data for redrawing when filters change
@@ -37,8 +36,7 @@ async function setupExperiment(experiment: ExperimentName): Promise<void> {
     simulateWork100ms();
   }
   
-  function onPointerUp(event: MouseEvent): void {
-    pointerUpTime = event.timeStamp;
+  function onPointerUp(): void {
     simulateWork100ms();
     simulateWork50ms();
   }

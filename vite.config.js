@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
-export default defineConfig({
-  base: '/cwv-emulator/',
+export default defineConfig(({ command }) => ({
+  // Use /cwv-emulator/ base for production (GitHub Pages), empty for dev
+  base: command === 'build' ? '/cwv-emulator/' : '/',
+  root: 'src',
+  publicDir: '../public',
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true
+  },
   plugins: [
     basicSsl()
   ],
@@ -19,4 +26,4 @@ export default defineConfig({
       'Document-Policy': 'js-profiling'
     }
   }
-});
+}));
